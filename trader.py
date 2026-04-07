@@ -1,6 +1,16 @@
-from datamodel import OrderDepth, UserId, TradingState, Order
-from typing import List
-import string 
+from utils.datamodel import TradingState, Order, Product, Position
+from typing import List, Dict
+
+
+POSITION_LIMIT: Dict[Product, Position] = {
+    'TOMATOES': 50,
+    'EMERALDS': 100,
+}
+
+STATIC_FAIR_PRICE: Dict[Product, int] = {
+	'TOMATOES': 5000,
+    'EMERALDS': 10000,
+}
 
 
 class Trader:
@@ -14,31 +24,42 @@ class Trader:
 
         print("traderData: " + state.traderData)
         print("Observations: " + str(state.observations))
-
-        # Orders to be placed on exchange matching engine
         result = {}
+
         for product in state.order_depths:
-            order_depth: OrderDepth = state.order_depths[product]
+            order_depth = state.order_depths.get(product)
             orders: List[Order] = []
-            acceptable_price = 10  # Participant should calculate this value
-            print("Acceptable price : " + str(acceptable_price))
-            print("Buy Order depth : " + str(len(order_depth.buy_orders)) + ", Sell order depth : " + str(
-                len(order_depth.sell_orders)))
+            fair_price = STATIC_FAIR_PRICE.get(product,5000)
 
-            if len(order_depth.sell_orders) != 0:
-                best_ask, best_ask_amount = list(order_depth.sell_orders.items())[0]
-                if int(best_ask) < acceptable_price:
-                    print("BUY", str(-best_ask_amount) + "x", best_ask)
-                    orders.append(Order(product, best_ask, -best_ask_amount))
+            bid_book = order_depth.buy_orders
+            sell_book = order_depth.sell_orders
+            product_position: int = state.position.get(product, 0)
 
-            if len(order_depth.buy_orders) != 0:
-                best_bid, best_bid_amount = list(order_depth.buy_orders.items())[0]
-                if int(best_bid) > acceptable_price:
-                    print("SELL", str(best_bid_amount) + "x", best_bid)
-                    orders.append(Order(product, best_bid, -best_bid_amount))
+            # SELL LOGIC
+            if len(bid_book) != 0:
+                highest_bid = max(bid_book.keys())
+                highest_bid_qty = bid_book[highest_bid]
+
+                if highest_bid > fair_price:
+                    max_sell = POSITION_LIMIT.get(product, 0) + product_position
+                    if max_sell > 0:
+                        sell_qty = min(highest_bid_qty, max_sell)
+                        orders.append(Order(product, highest_bid, -sell_qty))
+
+            # BUY LOGIC
+            if len(sell_book) != 0:
+                lowest_ask = min(sell_book.keys())
+                lowest_ask_qty = sell_book[lowest_ask]   # negative in Prosperity
+
+                if lowest_ask < fair_price:
+                    max_buy = POSITION_LIMIT.get(product, 0) - product_position
+                    if max_buy > 0:
+                        buy_qty = min(-lowest_ask_qty, max_buy)
+                        orders.append(Order(product, lowest_ask, buy_qty))
 
             result[product] = orders
 
-        traderData = ""  # No state needed - we check position directly
+        traderData = "SAMPLE"
         conversions = 0
+
         return result, conversions, traderData
